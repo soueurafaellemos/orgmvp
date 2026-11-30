@@ -61,23 +61,14 @@ def get_nave_client() -> Any:
 
 
 def enforce_existing_app_access() -> None:
-    """Reaproveita o guard de acesso instalado, sem redefinir autenticação."""
-    try:
-        import runtime_ui  # type: ignore
-    except Exception:
-        return
+    """Fail closed on every protected Streamlit page.
 
-    for name in (
-        "require_app_access",
-        "require_access",
-        "ensure_app_access",
-        "app_access_gate",
-        "require_login",
-        "require_app_login",
-        "ensure_authenticated",
-        "require_authenticated_session",
-    ):
-        fn = getattr(runtime_ui, name, None)
-        if callable(fn):
-            fn()
-            return
+    Only the primary NAVE app gate is authoritative. Never swallow an import
+    error or ignore a False return: the caller must not proceed to client
+    creation, project queries or RPCs without authorization.
+    """
+    import streamlit as st
+    from runtime_ui import require_app_access
+
+    if require_app_access() is not True:
+        st.stop()
