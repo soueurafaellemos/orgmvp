@@ -39,21 +39,15 @@ def _call_zero_arg(function: Callable[..., Any]) -> Any:
 
 
 def apply_existing_login_gate() -> None:
-    """Reaproveita a proteção já instalada na NAVE, sem duplicar login."""
-    try:
-        module = import_module("runtime_ui")
-    except Exception:
-        return
+    """Stop the project workspace unless the primary app gate succeeds.
 
-    for name in _LOGIN_FUNCTIONS:
-        function = getattr(module, name, None)
-        if not callable(function):
-            continue
+    A missing runtime_ui module or changed login function must never be
+    interpreted as authorization. No database client is created on denial.
+    """
+    from runtime_ui import require_app_access
 
-        result = _call_zero_arg(function)
-        if result is False:
-            st.stop()
-        return
+    if require_app_access() is not True:
+        st.stop()
 
 
 def _client_from_session() -> Client | None:
