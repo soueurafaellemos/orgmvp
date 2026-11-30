@@ -24,6 +24,18 @@ with second_row[0]:
 with second_row[1]:
     st.page_link("pages/4_Historico_de_Projetos.py", label="Projetos", icon="📚", width="stretch")
 st.divider()
+st.subheader("Memória Histórica Governada")
+st.page_link(
+    "pages/46_Respostas_Comprovadas.py",
+    label="Respostas comprovadas e evidências",
+    icon="✅",
+    width="stretch",
+)
+st.caption(
+    "Resposta comprovada por contrato e evidência persistida; "
+    "sem promoção automática de recomendação a Truth."
+)
+st.divider()
 st.caption("Diagnósticos temporários · V28.7.3")
 links = [
 ("pages/15_Domain_Read_Canary.py","Domain Read Canary","🧪"),
