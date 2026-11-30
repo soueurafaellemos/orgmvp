@@ -1667,6 +1667,95 @@ if brief:
             f"{execution_count} execução(ões), além da visão geral."
         )
 
+# B2.16.1 — Historical Evidence Recall SHADOW; never changes candidate scoring.
+if brief:
+    st.divider()
+    with st.expander(
+        "Memória histórica — consulta auxiliar (shadow)",
+        expanded=False,
+    ):
+        st.caption(
+            "Consulta opt-in a evidências documentais de projetos anteriores. "
+            "Associação por termos textuais explicáveis, não por confiança "
+            "semântica. Não altera ranking, shortlist, orçamento, Human Review "
+            "ou a verdade do briefing atual."
+        )
+        if st.button(
+            "Buscar evidências históricas relacionadas",
+            key="b2161_historical_recall_btn",
+        ):
+            from project_requirement_historical_recall_shadow import (
+                build_historical_recall_shadow,
+            )
+
+            try:
+                with st.spinner(
+                    "Comparando briefing e evidências governadas..."
+                ):
+                    memory = build_historical_recall_shadow(client, brief)
+            except Exception as exc:
+                st.warning(
+                    "A memória histórica não pôde ser consultada. "
+                    "As recomendações atuais permanecem inalteradas."
+                )
+                st.caption(
+                    "Tipo da falha (sem dados de conexão): "
+                    + type(exc).__name__
+                )
+            else:
+                if memory["status"] == "BLOCKED_SOURCE_INTEGRITY":
+                    st.error(
+                        "A leitura histórica foi bloqueada por divergência "
+                        "de integridade. Nenhuma evidência será apresentada "
+                        "como governada."
+                    )
+                    st.json({"blockers": memory.get("blockers", [])})
+                elif memory["status"].startswith("ABSTAIN_"):
+                    st.info(
+                        "Nenhum sinal textual confiável foi encontrado "
+                        "nos casos históricos aprovados. "
+                        "Isso não é evidência de inexistência de precedentes."
+                    )
+                else:
+                    st.success(
+                        "Foram encontradas associações textuais, "
+                        "sem alterar as recomendações."
+                    )
+                    for case in memory["matches"]:
+                        with st.container(border=True):
+                            st.markdown(
+                                "**Caso documentado:** "
+                                + case["source_title"]
+                            )
+                            st.caption(
+                                "Projeto de origem: "
+                                + case["source_project"]
+                                + " · sinal textual: "
+                                + ", ".join(case["overlapping_terms"])
+                            )
+                            st.write(case["documented_obligation"])
+                            for evidence in case["evidence"]:
+                                st.markdown(
+                                    "**Evidência de suporte · "
+                                    + (evidence.get("locator") or "localizador não informado")
+                                    + "**"
+                                )
+                                st.write(evidence.get("text") or "")
+                            st.caption(
+                                "Event ID de origem: "
+                                + case["event_id"]
+                            )
+                    st.warning(
+                        "Um contrato governado comprova a resposta "
+                        "documentada na origem; não certifica execução "
+                        "física nem adequação automática ao novo projeto."
+                    )
+                st.page_link(
+                    "pages/46_Respostas_Comprovadas.py",
+                    label="Auditar os registros históricos originais",
+                    icon="🔎",
+                )
+
 if results is not None:
     st.divider()
     st.subheader("5. Recomendações")
