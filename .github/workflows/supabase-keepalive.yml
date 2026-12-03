@@ -1,9 +1,7 @@
 name: Supabase keep alive
 
 on:
-  schedule:
-    # 09:17, 15:17 and 21:17 in Sao Paulo (UTC-3)
-    - cron: '17 0,12,18 * * *'
+  # Enable a schedule after configuring the two repository secrets.
   workflow_dispatch:
 
 permissions: {}
