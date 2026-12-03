@@ -1,0 +1,45 @@
+name: Supabase keep alive
+
+on:
+  schedule:
+    # 09:17, 15:17 and 21:17 in Sao Paulo (UTC-3)
+    - cron: '17 0,12,18 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+jobs:
+  read-only-health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_KEEPALIVE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEEPALIVE_KEY }}
+    steps:
+      - name: Query database without retrieving or changing records
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SUPABASE_URL" || -z "$SUPABASE_KEY" ]]; then
+            echo "::error::Configure SUPABASE_KEEPALIVE_URL and SUPABASE_KEEPALIVE_KEY in repository Actions secrets."
+            exit 1
+          fi
+          if [[ ! "$SUPABASE_URL" =~ ^https://[a-z0-9]+\.supabase\.co/?$ ]]; then
+            echo "::error::Invalid Supabase project URL."
+            exit 1
+          fi
+          if [[ "$SUPABASE_KEY" != sb_publishable_* ]]; then
+            echo "::error::Use a Supabase publishable key, not a privileged secret or service role key."
+            exit 1
+          fi
+          curl --silent --show-error --fail --head \
+            --connect-timeout 10 --max-time 25 \
+            --retry 2 --retry-delay 3 \
+            --output /dev/null \
+            --header "apikey: $SUPABASE_KEY" \
+            "${SUPABASE_URL%/}/rest/v1/products?select=id&limit=1"
+          echo "Supabase read-only query succeeded."
