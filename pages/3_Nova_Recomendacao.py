@@ -45,7 +45,7 @@ from gemini_extractor import (
     parse_recommendation_brief,
     parse_recommendation_sources,
 )
-from recommendation_engine import score_candidates
+from recommendation_quality_gate import rank_with_coverage
 from recommendation_shortlist_pdf import (
     build_recommendation_shortlist_pdf,
 )
@@ -226,6 +226,7 @@ def _set_default_state() -> None:
         "rec_references_records": [],
         "rec_editor_revision": 0,
         "recommendation_diagnostic": None,
+        "recommendation_coverage_report": [],
         "recommendation_service_agenda": "",
         "recommendation_ai_cache": {},
         "execution_recommendation_results": {},
@@ -1499,6 +1500,7 @@ Briefing:
         if diagnose_submitted and not submitted:
             st.session_state["recommendation_brief"] = None
             st.session_state["recommendation_results"] = None
+            st.session_state["recommendation_coverage_report"] = []
             st.session_state[
                 "execution_recommendation_results"
             ] = {}
@@ -1518,7 +1520,7 @@ Briefing:
             candidates = fetch_recommendation_candidates(client)
 
             with st.spinner("Consultando e pontuando a base..."):
-                results = score_candidates(
+                results, coverage_report = rank_with_coverage(
                     candidates,
                     parsed,
                     limit=12,
@@ -1543,6 +1545,7 @@ Briefing:
 
             st.session_state["recommendation_brief"] = parsed
             st.session_state["recommendation_results"] = results
+            st.session_state["recommendation_coverage_report"] = coverage_report
             st.session_state[
                 "execution_recommendation_results"
             ] = execution_results
@@ -1841,6 +1844,39 @@ if results is not None:
                 "usou automaticamente o budget global como verba da praça."
             )
 
+    if selected_scope == "Visão geral do projeto":
+        report = st.session_state.get("recommendation_coverage_report") or []
+        if report:
+            st.markdown("#### Cobertura do briefing na base atual")
+            st.caption(
+                "Análise separada por tipo, sem preenchimento artificial "
+                "de categorias. A NAVE não gera conceitos ou fornecedores "
+                "inexistentes a partir do catálogo."
+            )
+            for item in report:
+                label = item.get("label") or item.get("category")
+                total = int(item.get("catalog_candidates") or 0)
+                qualified = int(item.get("qualified") or 0)
+                shown = int(item.get("displayed") or 0)
+                if qualified:
+                    st.info(
+                        f"**{label}** · {total} itens consultados, "
+                        f"{qualified} candidatos com sinais mínimos "
+                        f"de aderência; {shown} apresentados para avaliação."
+                    )
+                else:
+                    st.warning(
+                        f"**{label}: lacuna de repertório comprovado** · "
+                        f"{total} itens na amostra, mas nenhum qualificado "
+                        "pelos critérios mínimos. Não é evidência de que "
+                        "a solução não exista no mercado."
+                    )
+            st.caption(
+                "A base considera até 2.000 itens recentes. "
+                "Adequação, execução, cotação e disponibilidade "
+                "permanecem pendentes de confirmação."
+            )
+
     if display_results is None or display_results.empty:
         st.warning(
             "A base ainda não possui itens compatíveis com este escopo."
@@ -1858,6 +1894,7 @@ if results is not None:
             result_image_urls = fetch_primary_media_urls(
                 client,
                 result_keys,
+                verified_only=True,
             )
         except Exception:
             result_image_urls = {}
@@ -1887,6 +1924,16 @@ if results is not None:
                 title,
                 expanded=int(row["rank"]) <= 3,
             ):
+                if not image_url:
+                    st.caption(
+                        "Imagem não exibida: não há mídia com revisão visual "
+                        "explícita vinculada a este cadastro. Evitamos "
+                        "associar foto potencialmente incorreta ao item."
+                    )
+                st.caption(
+                    "Candidato para avaliação — score heurístico de catálogo, "
+                    "não é uma solução recomendada ou validada para o evento."
+                )
                 if image_url:
                     visual_column, data_column = st.columns(
                         [1, 2.4]
@@ -1894,15 +1941,15 @@ if results is not None:
                     with visual_column:
                         st.image(
                             image_url,
-                            caption="Imagem principal",
-                            use_container_width=True,
+                            caption="Imagem principal validada",
+                            width="stretch",
                         )
                     data_context = data_column
                 else:
                     data_context = st.container()
 
                 with data_context:
-                    c1, c2, c3, c4 = st.columns(4)
+                    c1, c2 = st.columns(2)
                     c1.metric(
                         "Tipo",
                         type_labels.get(
@@ -1915,6 +1962,7 @@ if results is not None:
                         row.get("supplier_name")
                         or "Não informado",
                     )
+                    c3, c4 = st.columns(2)
                     c3.metric(
                         "Estimativa total",
                         format_pt_br_number(
@@ -1955,7 +2003,13 @@ if results is not None:
                         format_pt_br_number(
                             row.get("logistics_estimate"),
                             prefix="R$ ",
-                        ) or "R$ 0,00",
+                        ) if not any(
+                            "não informado" in str(warning).casefold()
+                            or "deve ser consultado" in str(warning).casefold()
+                            for warning in (row.get("warnings") or [])
+                            if "frete" in str(warning).casefold()
+                            or "deslocamento" in str(warning).casefold()
+                        ) else "A confirmar",
                     )
 
                 st.write(row.get("description") or "")
