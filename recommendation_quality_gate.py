@@ -227,7 +227,7 @@ def rank_with_coverage(
     output: list[dict[str, Any]] = []
     slots = {category: 0 for category in requested}
     # Equal first pass to prevent a gift-heavy catalog from crowding out venues.
-    fair_share = max(1, limit // len(requested))
+    fair_share = max(0, limit // len(requested))
     for category in requested:
         selected = per_type[category][:fair_share]
         output.extend(selected)
