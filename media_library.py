@@ -241,6 +241,8 @@ def fetch_media_counts(
 def fetch_primary_media_assets(
     client: Client,
     items: list[tuple[str, str]],
+    *,
+    verified_only: bool = False,
 ) -> dict[tuple[str, str], dict]:
     if not items:
         return {}
@@ -264,7 +266,7 @@ def fetch_primary_media_assets(
                 .select(
                     "id,entity_type,entity_id,asset_type,"
                     "storage_bucket,storage_path,external_url,"
-                    "file_name,mime_type,is_primary"
+                    "file_name,mime_type,is_primary,auto_generated,metadata"
                 )
                 .eq("entity_type", entity_type)
                 .eq("is_primary", True)
@@ -273,6 +275,18 @@ def fetch_primary_media_assets(
             )
 
             for row in response.data or []:
+                if verified_only:
+                    metadata = row.get("metadata")
+                    metadata = metadata if isinstance(metadata, dict) else {}
+                    visual_state = str(
+                        metadata.get("visual_review_status")
+                        or metadata.get("review_status")
+                        or ""
+                    ).strip().casefold()
+                    if visual_state not in {
+                        "approved", "verified", "human_verified",
+                    }:
+                        continue
                 key = (
                     str(row.get("entity_type")),
                     str(row.get("entity_id")),
@@ -310,10 +324,12 @@ def fetch_primary_media_urls(
     items: list[tuple[str, str]],
     *,
     expires_in: int = 3600,
+    verified_only: bool = False,
 ) -> dict[tuple[str, str], str]:
     assets = fetch_primary_media_assets(
         client,
         items,
+        verified_only=verified_only,
     )
     result: dict[tuple[str, str], str] = {}
     by_bucket: dict[str, list[tuple[tuple[str, str], str]]] = {}
