@@ -6,7 +6,6 @@ Read-only. No changes to DB, Source Truth, historical memory or LLM output.
 This is NOT creative ideation: unmatched briefing fronts must remain explicit gaps.
 """
 
-from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
@@ -53,6 +52,16 @@ def _flatten(value: Any) -> list[str]:
     return []
 
 
+def _specific_terms(value: str) -> set[str]:
+    raw = tokens(value)
+    # Converge conservative plural forms such as 'moleskines'/'moleskine'.
+    normalized = {
+        token[:-1] if token.endswith("s") and len(token) > 6 else token
+        for token in raw
+    }
+    return normalized - GENERIC_SCOPE_TERMS
+
+
 def _scope_terms(brief: dict[str, Any], category: str) -> set[str]:
     deliverables = brief.get("deliverables") or []
     if category == "product":
@@ -73,17 +82,17 @@ def _scope_terms(brief: dict[str, Any], category: str) -> set[str]:
                 "expected_result", "desired_attributes",
             ) for part in _flatten(brief.get(field))
         )
-    return tokens(source) - GENERIC_SCOPE_TERMS
+    return _specific_terms(source)
 
 
 def _relevance_qualified(row: dict[str, Any], terms: set[str]) -> bool:
     if not terms:
         return False
-    name = tokens(row.get("name")) - GENERIC_SCOPE_TERMS
-    classification = tokens(
+    name = _specific_terms(str(row.get("name") or ""))
+    classification = _specific_terms(
         " ".join(str(row.get(k) or "") for k in ("category", "category_nave"))
-    ) - GENERIC_SCOPE_TERMS
-    all_words = tokens(_candidate_text(row)) - GENERIC_SCOPE_TERMS
+    )
+    all_words = _specific_terms(_candidate_text(row))
     overlaps = terms & all_words
 
     # A single descriptive hit on the item name is demonstrable. Other
@@ -119,6 +128,9 @@ def _venue_qualified(row: dict[str, Any], brief: dict[str, Any]) -> bool:
 def _scoped_brief(brief: dict[str, Any], category: str) -> dict[str, Any]:
     scoped = dict(brief)
     scoped["desired_types"] = [category]
+    # The whole-event budget cannot prove item-level affordability.
+    if brief.get("briefing_profile") == "Projeto único estruturado":
+        scoped["budget_total_brl"] = None
     if category == "product":
         # Do not make every gift relevant via the event's global narrative.
         scoped["objective"] = " ".join(_flatten(brief.get("deliverables")))
@@ -178,6 +190,15 @@ def rank_with_coverage(
                 valid = _relevance_qualified(row, terms)
             if valid:
                 qualifying.append(row)
+        if brief.get("briefing_profile") == "Projeto único estruturado":
+            for row in qualifying:
+                row["reason"] = str(row.get("reason") or "").replace(
+                    "Budget total não informado; avaliação financeira neutra.",
+                    "Budget por frente não alocado; avaliação financeira inconclusiva.",
+                )
+                row["warnings"] = list(row.get("warnings") or []) + [
+                    "O orçamento do evento não é verba aprovada para este item."
+                ]
         per_type[category] = qualifying
         report.append({
             "category": category,
